@@ -13,7 +13,7 @@ const TRACKS = {
 };
 
 // rows copied from Excel / Google Sheets (tab separated), first row = headings
-const COLS = { name: /name|company|business|firm|client/i, phone: /phone|mobile|contact\s*(no|num)|number|whatsapp/i, industry: /industry|sector|category|nature/i, service: /service|requirement/i, source: /source|website|link|url/i };
+const COLS = { name: /name|company|business|firm|client/i, phone: /phone|mobile|contact\s*(no|num)|number|whatsapp/i, industry: /industry|sector|category|nature/i, service: /service|requirement/i, source: /source|website|link|url/i, email: /mail/i, notes: /note|address|remark/i };
 function parseRows(text) {
   const rows = text.split(/\r?\n/).filter(r => r.trim()).map(r => r.split("\t").map(c => c.trim()));
   const head = rows.shift() || [], at = {};
@@ -40,7 +40,7 @@ const taskCard = t => `<div class="card row">
  <button data-del="tasks:${t.id}" aria-label="Delete">✕</button></div>`;
 
 const leadCard = l => `<div class="card lead">
- <div class="row"><div class="grow"><b>${esc(l.name)}</b><br><small>${esc(ind(l))} · ${esc(l.phone)} · ${esc(l.service)} · next ${when(l.next)}</small></div>
+ <div class="row"><div class="grow"><b>${esc(l.name)}</b><br><small>${esc(ind(l))} · ${esc(l.phone)} · ${esc(l.service)} · next ${when(l.next)}</small>${l.email || l.notes ? `<br><small>${esc([l.email, l.notes].filter(Boolean).join(" · "))}</small>` : ""}</div>
   <a class="btn" href="tel:${esc(l.phone)}">Call</a>
   <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${l.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}">WhatsApp</a></div>
  <details data-id="${l.id}"><summary>${esc(l.stage)} · update</summary>
