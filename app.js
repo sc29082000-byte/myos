@@ -12,6 +12,18 @@ const TRACKS = {
   "Video making": ["List 10 questions clients often ask you.", "Pick one and write a 60-second script: hook, answer, close.", "Set up phone, window light and a quiet room.", "Shoot 3 takes. Do not delete any yet.", "Edit the best take and add captions.", "Check it for ICAI guidelines: educational, no solicitation.", "Post it or save it, and write next week's topic."]
 };
 
+// rows copied from Excel / Google Sheets (tab separated), first row = headings
+const COLS = { name: /name|company|business|firm|client/i, phone: /phone|mobile|contact\s*(no|num)|number|whatsapp/i, industry: /industry|sector|category|nature/i, service: /service|requirement/i, source: /source|website|link|url/i };
+function parseRows(text) {
+  const rows = text.split(/\r?\n/).filter(r => r.trim()).map(r => r.split("\t").map(c => c.trim()));
+  const head = rows.shift() || [], at = {};
+  for (const k in COLS) at[k] = head.findIndex((h, i) => COLS[k].test(h) && !Object.values(at).includes(i));
+  if (at.name < 0) return null;
+  return rows.map(r => Object.fromEntries(Object.keys(COLS).map(k => [k, r[at[k]] || ""]))).filter(l => l.name);
+}
+let industry = "";
+const ind = l => l.industry?.trim() || "Not set";
+
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const iso = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -28,13 +40,14 @@ const taskCard = t => `<div class="card row">
  <button data-del="tasks:${t.id}" aria-label="Delete">✕</button></div>`;
 
 const leadCard = l => `<div class="card lead">
- <div class="row"><div class="grow"><b>${esc(l.name)}</b><br><small>${esc(l.phone)} · ${esc(l.service)} · next ${when(l.next)}</small></div>
+ <div class="row"><div class="grow"><b>${esc(l.name)}</b><br><small>${esc(ind(l))} · ${esc(l.phone)} · ${esc(l.service)} · next ${when(l.next)}</small></div>
   <a class="btn" href="tel:${esc(l.phone)}">Call</a>
   <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${l.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}">WhatsApp</a></div>
  <details data-id="${l.id}"><summary>${esc(l.stage)} · update</summary>
   <form data-update="${l.id}">
    <label>Stage<select name="stage">${STAGES.map(s => `<option ${s === l.stage ? "selected" : ""}>${s}</option>`).join("")}</select></label>
    <label>Next follow-up / meeting date<input type="date" name="next" value="${esc(l.next)}"></label>
+   <label>Industry<input name="industry" value="${esc(l.industry)}" list="inds"></label>
    <label>Call or meeting outcome<textarea name="note" rows="2"></textarea></label>
    <div class="row"><button class="primary">Save</button><button type="button" data-del="leads:${l.id}">Delete lead</button></div>
   </form>
@@ -83,17 +96,25 @@ const views = {
      <h2>Today's practice</h2>${Object.entries(TRACKS).map(([n, l]) => learnCard(n, n, week()[i], l[i])).join("")}`;
   },
   leads() {
+    const names = [...new Set(db.leads.map(ind))].sort();
+    if (!names.includes(industry)) industry = "";
     return `<input id="search" type="search" placeholder="Search name, mobile or service" aria-label="Search leads">
      <details class="card" data-id="new" ${db.leads.length ? "" : "open"}><summary>+ Add lead</summary>
      <form data-add="leads">
       <label>Name<input name="name" required></label>
       <label>Mobile<input name="phone" type="tel" required pattern="[0-9+ ]{10,15}"></label>
+      <label>Industry<input name="industry" list="inds"></label>
       <label>Service<input name="service"></label>
       <label>Source<input name="source" placeholder="Referral, walk-in…"></label>
       <label>First follow-up<input name="next" type="date" value="${iso()}"></label>
-      <button class="primary">Add lead</button></form></details>` +
+      <button class="primary">Add lead</button></form></details>
+     <details class="card" data-id="paste"><summary>+ Paste a list from Excel</summary>
+      <label>Select the rows in Excel with the heading row (Name, Mobile, Industry…), copy, and paste here
+      <textarea id="paste" rows="5"></textarea></label><button class="primary" id="import-leads">Add these leads</button></details>
+     <datalist id="inds">${names.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+     <div class="row">${["", ...names].map(n => `<button data-ind="${esc(n)}" class="${n === industry ? "primary" : ""}">${esc(n || "All")} (${db.leads.filter(l => !n || ind(l) === n).length})</button>`).join("")}</div>` +
       STAGES.map(s => {
-        const l = db.leads.filter(x => x.stage === s).sort(byDate("next"));
+        const l = db.leads.filter(x => x.stage === s && (!industry || ind(x) === industry)).sort(byDate("next"));
         return l.length ? `<h2>${s} (${l.length})</h2>${l.map(leadCard).join("")}` : "";
       }).join("");
   },
@@ -139,7 +160,7 @@ addEventListener("submit", e => {
   } else {
     const l = db.leads.find(x => x.id === f.dataset.update);
     if (data.note.trim() || data.stage !== l.stage) l.log.unshift({ at: iso(), stage: data.stage, note: data.note.trim() });
-    Object.assign(l, { stage: data.stage, next: data.next, u: Date.now() });
+    Object.assign(l, { stage: data.stage, next: data.next, industry: data.industry, u: Date.now() });
   }
   commit();
 });
@@ -164,6 +185,17 @@ addEventListener("input", e => {
 addEventListener("click", e => {
   const chip = e.target.closest("[data-day]");
   if (chip) { day = +chip.dataset.day; render(); }
+  if ("ind" in e.target.dataset) { industry = e.target.dataset.ind; render(); }
+  if (e.target.id === "import-leads") {
+    const rows = parseRows($("#paste").value);
+    if (!rows) return alert("The first pasted row must be headings, including a Name or Company column.");
+    const key = l => (l.name + "|" + l.phone).toLowerCase(), have = new Set(db.leads.map(key));
+    const fresh = rows.filter(l => !have.has(key(l)) && have.add(key(l)));
+    db.leads.push(...fresh.map(l => ({ ...l, id: crypto.randomUUID(), u: Date.now(), stage: "New", next: "", log: [] })));
+    $("#paste").value = "";
+    commit();
+    alert(fresh.length + " leads added, " + (rows.length - fresh.length) + " duplicates skipped.");
+  }
   const del = e.target.dataset.del;
   if (del && confirm("Delete this permanently?")) {
     const [list, id] = del.split(":");
