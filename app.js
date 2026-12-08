@@ -13,7 +13,7 @@ const TRACKS = {
 };
 
 // rows copied from Excel / Google Sheets (tab separated), first row = headings
-const COLS = { name: /name|company|business|firm|client/i, phone: /phone|mobile|contact\s*(no|num)|number|whatsapp/i, industry: /industry|sector|category|nature/i, service: /service|requirement/i, source: /source|website|link|url/i, email: /mail/i, notes: /note|address|remark/i };
+const COLS = { name: /name|company|business|firm|client/i, phone: /phone|mobile|contact\s*(no|num)|number|whatsapp/i, industry: /industry|sector|category|nature/i, service: /service|requirement/i, source: /source|website|link|url/i, email: /mail/i, notes: /note|address|remark/i, stage: /stage|status/i, next: /follow/i };
 function parseRows(text) {
   const rows = text.split(/\r?\n/).filter(r => r.trim()).map(r => r.split("\t").map(c => c.trim()));
   const head = rows.shift() || [], at = {};
@@ -191,7 +191,7 @@ addEventListener("click", e => {
     if (!rows) return alert("The first pasted row must be headings, including a Name or Company column.");
     const key = l => (l.name + "|" + l.phone).toLowerCase(), have = new Set(db.leads.map(key));
     const fresh = rows.filter(l => !have.has(key(l)) && have.add(key(l)));
-    db.leads.push(...fresh.map(l => ({ ...l, id: crypto.randomUUID(), u: Date.now(), stage: "New", next: "", log: [] })));
+    db.leads.push(...fresh.map(l => ({ ...l, id: crypto.randomUUID(), u: Date.now(), stage: STAGES.includes(l.stage) ? l.stage : "New", log: [] })));
     $("#paste").value = "";
     commit();
     alert(fresh.length + " leads added, " + (rows.length - fresh.length) + " duplicates skipped.");
